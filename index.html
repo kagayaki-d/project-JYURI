@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>こえカード - 意思表示支援アプリ</title>
+
+    <!-- タブレットWebアプリ化（PWA / ホーム画面追加時の全画面表示設定） -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="こえカード">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="theme-color" content="#ffffff">
+
+    <!-- ホーム画面用アイコン（SVGデータURI） -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 120'%3E%3Crect width='120' height='120' rx='28' fill='%23059669'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='central' text-anchor='middle' font-size='68'%3E💬%3C/text%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" id="appleTouchIcon" href="">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP (視認性の高いフォント) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        html, body {
+            overscroll-behavior: none; /* タブレットでの引っ張り再読み込み等の誤動作を防止 */
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            touch-action: manipulation; /* ダブルタップによる拡大を防止し操作性を向上 */
+            user-select: none;
+            -webkit-user-select: none;
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        /* スクロールバーのカスタマイズ */
+        ::-webkit-scrollbar {
+            height: 8px;
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 8px;
+        }
+        /* 読み上げ中のアニメーション */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.97); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 18px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.97); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .speaking-pulse {
+            animation: pulse-ring 1.5s infinite;
+        }
+        /* カード選択時のバウンス演出 */
+        .card-btn:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+    <!-- ヘッダー（支援者・設定メニュー） -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <div class="flex items-center gap-2">
+            <span class="text-2xl sm:text-3xl" aria-hidden="true">💬</span>
+            <h1 class="text-lg sm:text-xl font-black tracking-tight text-slate-800">こえカード</h1>
+        </div>
+
+        <div class="flex items-center gap-2 flex-wrap">
+            <!-- 全画面表示ボタン（対応タブレット・PC向け） -->
+            <button id="btnFullscreen" onclick="toggleFullScreen()" class="hidden px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm items-center gap-1.5 border border-slate-300 transition">
+                <span>⛶</span>
+                <span id="fullscreenLabel">全画面</span>
+            </button>
+
+            <!-- カードサイズ切替ボタン（運動機能に合わせた配慮） -->
+            <button id="btnToggleSize" onclick="toggleCardSize()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center gap-1.5 border border-slate-300 transition">
+                <span>🔍</span>
+                <span id="sizeLabel">サイズ: 標準</span>
+            </button>
+
+            <!-- カード追加ボタン -->
+            <button onclick="openAddCardModal()" class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-sm flex items-center gap-1.5 border border-blue-200 transition">
+                <span>➕</span>
+                <span>カード追加</span>
+            </button>
+
+            <!-- 設定ボタン -->
+            <button onclick="openSettingsModal()" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm flex items-center gap-1.5 border border-slate-300 transition">
+                <span>⚙️</span>
+                <span>音声・管理</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 編集・削除モード中の案内バー -->
+    <div id="editModeBanner" class="hidden bg-amber-500 text-white px-4 py-2 text-center font-black text-sm sm:text-base flex items-center justify-center gap-3 shadow-inner">
+        <span>✏️ カード編集・削除モード中（各カードの「✏️」で写真・名前の変更、「✕」で削除ができます）</span>
+        <button onclick="disableEditMode()" class="px-3 py-1 rounded-lg bg-white text-amber-900 font-black text-xs sm:text-sm shadow">完了する</button>
+    </div>
+
+    <!-- 上部固定：意思表示・組み立てバー（選んだカードと「決定」ボタン） -->
+    <section aria-label="選んだカードと読み上げ操作" class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b-4 border-slate-300 shadow-md px-3 py-3 sm:px-6 sm:py-4">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row gap-3 items-stretch">
+            
+            <!-- 選択されたカードが並ぶトレイ -->
+            <div id="sentenceTray" class="flex-1 min-h-[88px] sm:min-h-[104px] bg-slate-50 border-2 border-slate-300 rounded-2xl p-2.5 flex items-center gap-2.5 overflow-x-auto">
+                <p id="emptyPlaceholder" class="text-slate-400 font-bold text-base sm:text-lg px-3 select-none">
+                    👇 下のカードをえらんで、「決定」をおしてください
+                </p>
+            </div>
+
+            <!-- 操作ボタン群（1つ消す・クリア・決定） -->
+            <div class="flex items-stretch gap-2 sm:gap-3 shrink-0">
+                <!-- 1つ戻す -->
+                <button onclick="removeLastCard()" id="btnBackspace" disabled
+                    class="px-4 py-3 rounded-2xl bg-amber-100 hover:bg-amber-200 disabled:opacity-40 disabled:hover:bg-amber-100 text-amber-900 border-2 border-amber-300 font-black text-sm sm:text-base flex flex-col items-center justify-center min-w-[76px] sm:min-w-[88px] transition active:scale-95">
+                    <span class="text-xl sm:text-2xl">⌫</span>
+                    <span>1つ消す</span>
+                </button>
+
+                <!-- すべて消す -->
+                <button onclick="clearSentence()" id="btnClear" disabled
+                    class="px-4 py-3 rounded-2xl bg-rose-100 hover:bg-rose-200 disabled:opacity-40 disabled:hover:bg-rose-100 text-rose-900 border-2 border-rose-300 font-black text-sm sm:text-base flex flex-col items-center justify-center min-w-[76px] sm:min-w-[88px] transition active:scale-95">
+                    <span class="text-xl sm:text-2xl">🗑️</span>
+                    <span>全消し</span>
+                </button>
+
+                <!-- 決定（読み上げ）ボタン：最も大きく目立つ配色 -->
+                <button onclick="confirmAndSpeak()" id="btnSpeak" disabled
+                    class="flex-1 lg:flex-none px-6 sm:px-10 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:border-slate-400 disabled:text-slate-500 text-white border-b-4 border-emerald-800 font-black text-lg sm:text-2xl flex items-center justify-center gap-3 min-w-[160px] sm:min-w-[220px] shadow-lg transition active:scale-95">
+                    <span class="text-2xl sm:text-3xl">🔊</span>
+                    <span>決定</span>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- メインコンテンツ：カテゴリ選択タブ & カード一覧 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 py-4 sm:px-6 sm:py-6 flex flex-col gap-4">
+        
+        <!-- カテゴリタブ（色分けによって視覚的に探しやすく設計） -->
+        <nav aria-label="カードの種類" id="categoryTabs" class="grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-3">
+            <!-- JavaScriptで描画 -->
+        </nav>
+
+        <!-- カードグリッド -->
+        <div id="cardGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4 pb-12">
+            <!-- JavaScriptで描画 -->
+        </div>
+    </main>
+
+    <!-- トースト通知（アラートの代わり） -->
+    <div id="toastMessage" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-xl font-bold text-base transition-all"></div>
+
+    <!-- 決定・読み上げ時の大型表示モーダル（周囲の支援者にも文字で確実に伝わる画面） -->
+    <div id="speakOverlay" class="fixed inset-0 z-50 hidden bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-3xl rounded-3xl p-6 sm:p-10 shadow-2xl border-4 border-emerald-500 flex flex-col items-center text-center gap-6">
+            <div id="speakIndicator" class="w-20 h-20 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-4xl speaking-pulse">
+                🔊
+            </div>
+
+            <!-- 選んだカードのビジュアル表示 -->
+            <div id="overlayCards" class="flex flex-wrap items-center justify-center gap-3"></div>
+
+            <!-- 組み立てられた大きなテキスト -->
+            <div id="overlayText" class="text-3xl sm:text-5xl font-black text-slate-900 leading-tight bg-slate-100 w-full py-6 px-4 rounded-2xl border-2 border-slate-200 break-words">
+            </div>
+
+            <!-- モーダル内アクションボタン -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full mt-2">
+                <button onclick="replaySpeech()" class="py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-xl flex items-center justify-center gap-2 shadow-md active:scale-95 transition">
+                    <span>🔁</span>
+                    <span>もう一度よむ</span>
+                </button>
+                <button onclick="closeSpeakOverlay()" class="py-4 px-6 rounded-2xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-black text-xl flex items-center justify-center gap-2 active:scale-95 transition">
+                    <span>✖️</span>
+                    <span>とじる</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- カード追加・編集モーダル（写真撮影・画像アップロード対応） -->
+    <div id="addCardModal" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-lg rounded-3xl p-6 sm:p-8 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-5">
+                <h2 id="cardModalTitle" class="text-2xl font-black text-slate-800">➕ 新しいカードを追加</h2>
+                <button onclick="closeAddCardModal()" class="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+
+            <form id="addCardForm" onsubmit="handleSaveCard(event)" class="flex flex-col gap-4">
+                <input type="hidden" id="editingCardId" value="">
+
+                <!-- カテゴリ選択 -->
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">カテゴリ（種類）</label>
+                    <select id="newCardCategory" class="w-full p-3.5 rounded-xl border-2 border-slate-300 font-bold text-base bg-white focus:border-blue-500 focus:outline-none">
+                        <option value="people">🧑 ひと（職員・家族など）</option>
+                        <option value="actions">🙌 どうさ（動詞・したいこと）</option>
+                        <option value="items">🍎 モノ・場所</option>
+                        <option value="feelings">💭 気持ち・体調</option>
+                        <option value="quick">⚡ すぐ伝える（定型文）</option>
+                    </select>
+                </div>
+
+                <!-- 写真 または イラスト（絵文字）の選択 -->
+                <div class="bg-slate-50 p-4 rounded-2xl border-2 border-slate-200 flex flex-col gap-3">
+                    <label class="block font-bold text-slate-800">カードの画像（職員の写真 または イラスト）</label>
+
+                    <!-- 写真アップロード＆プレビュー領域 -->
+                    <div class="flex items-center gap-4">
+                        <div id="photoPreviewBox" class="w-24 h-24 rounded-2xl bg-white border-2 border-slate-300 flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
+                            <span id="previewEmojiSpan" class="text-5xl">😊</span>
+                            <img id="previewPhotoImg" src="" alt="プレビュー" class="hidden w-full h-full object-cover" onerror="clearSelectedPhoto()">
+                        </div>
+
+                        <div class="flex flex-col gap-2 flex-1">
+                            <label class="cursor-pointer px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-sm text-center shadow-sm transition active:scale-95">
+                                📷 写真を選ぶ・撮影する
+                                <input type="file" id="photoFileInput" accept="image/*" onchange="handlePhotoSelected(event)" class="hidden">
+                            </label>
+                            <button type="button" id="btnClearPhoto" onclick="clearSelectedPhoto()" class="hidden px-3 py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs">
+                                写真を外してイラストに戻す
+                            </button>
+                            <p class="text-xs text-slate-500">※ タブレットのカメラ撮影・アルバム両方に対応（自動で正方形に調整されます）</p>
+                        </div>
+                    </div>
+
+                    <!-- 絵文字選択（写真を使わない場合） -->
+                    <div id="emojiSelectSection" class="pt-2 border-t border-slate-200">
+                        <div class="flex gap-2 items-center mb-2">
+                            <span class="text-xs font-bold text-slate-600">イラスト（絵文字）:</span>
+                            <input type="text" id="newCardIcon" value="😊" maxlength="4" oninput="syncEmojiPreview()"
+                                class="w-16 text-center text-2xl p-1.5 rounded-xl border-2 border-slate-300 bg-white focus:border-blue-500 focus:outline-none">
+                        </div>
+                        <div id="emojiPicker" class="flex flex-wrap gap-1.5 bg-white p-2 rounded-xl border border-slate-200">
+                            <!-- よく使う絵文字候補をJSで挿入 -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 表示ラベル -->
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">カードに表示する文字 <span class="text-rose-600">*</span></label>
+                    <input type="text" id="newCardLabel" placeholder="例：佐藤さん、音楽を聴きたい、車いす" required
+                        class="w-full p-3.5 rounded-xl border-2 border-slate-300 font-bold text-base focus:border-blue-500 focus:outline-none">
+                </div>
+
+                <!-- 読み上げテキスト（任意） -->
+                <div>
+                    <label class="block font-bold text-slate-700 mb-1">読み上げる言葉（ひらがな・任意）</label>
+                    <input type="text" id="newCardSpeech" placeholder="例：さとうさん、おんがくをききたいです（空欄なら表示文字のまま）"
+                        class="w-full p-3.5 rounded-xl border-2 border-slate-300 font-medium text-base focus:border-blue-500 focus:outline-none">
+                </div>
+
+                <div class="flex gap-3 mt-2">
+                    <button type="button" onclick="closeAddCardModal()" class="flex-1 py-3.5 rounded-xl bg-slate-200 hover:bg-slate-300 font-bold text-slate-800">キャンセル</button>
+                    <button type="submit" id="btnSubmitCard" class="flex-1 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 font-black text-white shadow-md">保存する</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 音声・カード管理モーダル -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-lg rounded-3xl p-6 sm:p-8 shadow-2xl max-h-[90vh] overflow-y-auto flex flex-col gap-6">
+            <div class="flex items-center justify-between">
+                <h2 class="text-2xl font-black text-slate-800">⚙️ 音声・カード管理</h2>
+                <button onclick="closeSettingsModal()" class="w-10 h-10 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+
+            <!-- テスト読み上げボタン（タブレットの音量・消音確認用） -->
+            <div class="bg-emerald-50 p-4 rounded-2xl border border-emerald-200 flex items-center justify-between gap-3">
+                <div>
+                    <p class="font-bold text-emerald-950">🔊 音声のテスト再生</p>
+                    <p class="text-xs text-emerald-800 mt-0.5">タブレットの消音モード解除・音量確認に使えます</p>
+                </div>
+                <button type="button" onclick="speakText('こえカードの音声テストです', false)" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-sm shrink-0 shadow-sm active:scale-95 transition">
+                    テスト再生
+                </button>
+            </div>
+
+            <!-- 読み上げ速度 -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <label class="block font-bold text-slate-800 mb-2">🗣️ 読み上げの速さ: <span id="rateValueLabel" class="text-blue-700">ふつう (1.0)</span></label>
+                <input type="range" id="speechRateRange" min="0.6" max="1.4" step="0.1" value="1.0" onchange="updateSettings()"
+                    class="w-full accent-blue-600 h-3 cursor-pointer">
+                <div class="flex justify-between text-xs font-bold text-slate-500 mt-1">
+                    <span>ゆっくり</span>
+                    <span>ふつう</span>
+                    <span>はやい</span>
+                </div>
+            </div>
+
+            <!-- 声の高さ -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                <label class="block font-bold text-slate-800 mb-2">🎵 声の高さ: <span id="pitchValueLabel" class="text-blue-700">標準 (1.0)</span></label>
+                <input type="range" id="speechPitchRange" min="0.7" max="1.3" step="0.1" value="1.0" onchange="updateSettings()"
+                    class="w-full accent-blue-600 h-3 cursor-pointer">
+                <div class="flex justify-between text-xs font-bold text-slate-500 mt-1">
+                    <span>低め</span>
+                    <span>標準</span>
+                    <span>高め</span>
+                </div>
+            </div>
+
+            <!-- カード選択時のガイド音声設定 -->
+            <div class="bg-slate-50 p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
+                <div>
+                    <p class="font-bold text-slate-800">カードを選んだ時にも単語を読む</p>
+                    <p class="text-xs text-slate-500 mt-0.5">オフの場合は「決定」を押した時だけ読み上げます</p>
+                </div>
+                <input type="checkbox" id="speakOnSelectToggle" onchange="updateSettings()" class="w-6 h-6 accent-blue-600 rounded cursor-pointer">
+            </div>
+
+            <!-- カード編集・削除モード切替 -->
+            <div class="bg-amber-50 p-4 rounded-2xl border border-amber-300 flex items-center justify-between gap-3">
+                <div>
+                    <p class="font-bold text-amber-950">✏️ カードの編集・削除モード</p>
+                    <p class="text-xs text-amber-800 mt-0.5">オンにすると既存カードへの写真追加・名前変更（✏️）や削除（✕）ができます</p>
+                </div>
+                <input type="checkbox" id="deleteModeToggle" onchange="toggleDeleteMode()" class="w-6 h-6 accent-amber-600 rounded cursor-pointer">
+            </div>
+
+            <!-- バックアップ書き出し・読み込み（複数タブレットへの共有用） -->
+            <div class="bg-blue-50 p-4 rounded-2xl border border-blue-200 flex flex-col gap-2.5">
+                <div>
+                    <p class="font-bold text-blue-950">💾 カード・写真データのバックアップ / 共有</p>
+                    <p class="text-xs text-blue-800 mt-0.5">登録した職員の写真やカードをファイルに保存し、別のタブレットに読み込めます</p>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button type="button" onclick="exportCardsData()" class="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-sm shadow-sm transition">
+                        ⬇️ ファイルに保存
+                    </button>
+                    <label class="cursor-pointer py-2.5 px-3 rounded-xl bg-white hover:bg-blue-100 text-blue-800 border border-blue-300 font-bold text-sm text-center shadow-sm transition">
+                        ⬆️ ファイルから読込
+                        <input type="file" accept=".json,application/json" onchange="importCardsData(event)" class="hidden">
+                    </label>
+                </div>
+            </div>
+
+            <!-- 初期状態に戻す -->
+            <div class="border-t border-slate-200 pt-4 flex flex-col gap-2">
+                <button onclick="resetDefaultCards()" class="w-full py-3 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-800 font-bold text-sm border border-slate-300 transition">
+                    🔄 カードを初期状態にもどす
+                </button>
+            </div>
+
+            <button onclick="closeSettingsModal()" class="w-full py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-black text-lg">
+                とじる
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 0. タブレット用アプリアイコン & Web App Manifest 動的生成
+        // ==========================================
+        function setupTabletWebAppMeta() {
+            try {
+                // CanvasでiPad/Androidホーム画面用の高解像度アイコンを生成
+                const canvas = document.createElement('canvas');
+                canvas.width = 192;
+                canvas.height = 192;
+                const ctx = canvas.getContext('2d');
+                if (ctx) {
+                    ctx.fillStyle = '#059669';
+                    if (ctx.roundRect) {
+                        ctx.beginPath();
+                        ctx.roundRect(0, 0, 192, 192, 42);
+                        ctx.fill();
+                    } else {
+                        ctx.fillRect(0, 0, 192, 192);
+                    }
+                    ctx.font = '104px sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('💬', 96, 102);
+
+                    const iconDataUrl = canvas.toDataURL('image/png');
+                    const appleIcon = document.getElementById('appleTouchIcon');
+                    if (appleIcon) appleIcon.href = iconDataUrl;
+
+                    // Android Chrome等向けのWeb App Manifestを注入
+                    const manifest = {
+                        name: 'こえカード - 意思表示支援アプリ',
+                        short_name: 'こえカード',
+                        display: 'standalone',
+                        background_color: '#f1f5f9',
+                        theme_color: '#ffffff',
+                        icons: [{ src: iconDataUrl, sizes: '192x192', type: 'image/png' }]
+                    };
+                    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+                    const manifestLink = document.createElement('link');
+                    manifestLink.rel = 'manifest';
+                    manifestLink.href = URL.createObjectURL(manifestBlob);
+                    document.head.appendChild(manifestLink);
+                }
+            } catch (e) {
+                // 一部環境で未対応でもアプリ動作には影響させない
+            }
+
+            // Fullscreen APIに対応している端末なら「全画面」ボタンを表示
+            if (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) {
+                const fsBtn = document.getElementById('btnFullscreen');
+                fsBtn.classList.remove('hidden');
+                fsBtn.classList.add('flex');
+            }
+        }
+
+        function toggleFullScreen() {
+            const doc = window.document;
+            const docEl = doc.documentElement;
+            const requestFs = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+            const exitFs = doc.exitFullscreen || doc.webkitExitFullscreen;
+
+            if (!doc.fullscreenElement && !doc.webkitFullscreenElement) {
+                if (requestFs) requestFs.call(docEl).catch(() => {});
+            } else {
+                if (exitFs) exitFs.call(doc).catch(() => {});
+            }
+        }
+
+        document.addEventListener('fullscreenchange', updateFullscreenButton);
+        document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
+        function updateFullscreenButton() {
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            const label = document.getElementById('fullscreenLabel');
+            if (label) label.textContent = isFs ? '全画面解除' : '全画面';
+        }
+
+        // ==========================================
+        // 1. カテゴリと初期カードデータの定義
+        // ==========================================
+        const CATEGORIES = [
+            {
+                id: 'quick',
+                name: 'すぐ伝える',
+                icon: '⚡',
+                tabActive: 'bg-purple-600 text-white border-purple-800 shadow-md',
+                tabInactive: 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100',
+                cardStyle: 'bg-white border-purple-300 hover:border-purple-500 text-slate-900',
+                badgeBg: 'bg-purple-100 text-purple-900 border-purple-300'
+            },
+            {
+                id: 'people',
+                name: 'ひと（人）',
+                icon: '🧑',
+                tabActive: 'bg-amber-500 text-white border-amber-700 shadow-md',
+                tabInactive: 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100',
+                cardStyle: 'bg-white border-amber-300 hover:border-amber-500 text-slate-900',
+                badgeBg: 'bg-amber-100 text-amber-900 border-amber-300'
+            },
+            {
+                id: 'items',
+                name: 'モノ・場所',
+                icon: '🍎',
+                tabActive: 'bg-sky-600 text-white border-sky-800 shadow-md',
+                tabInactive: 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100',
+                cardStyle: 'bg-white border-sky-300 hover:border-sky-500 text-slate-900',
+                badgeBg: 'bg-sky-100 text-sky-900 border-sky-300'
+            },
+            {
+                id: 'actions',
+                name: 'どうさ（動詞）',
+                icon: '🙌',
+                tabActive: 'bg-emerald-600 text-white border-emerald-800 shadow-md',
+                tabInactive: 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100',
+                cardStyle: 'bg-white border-emerald-300 hover:border-emerald-500 text-slate-900',
+                badgeBg: 'bg-emerald-100 text-emerald-900 border-emerald-300'
+            },
+            {
+                id: 'feelings',
+                name: '気持ち・体調',
+                icon: '💭',
+                tabActive: 'bg-rose-600 text-white border-rose-800 shadow-md',
+                tabInactive: 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100',
+                cardStyle: 'bg-white border-rose-300 hover:border-rose-500 text-slate-900',
+                badgeBg: 'bg-rose-100 text-rose-900 border-rose-300'
+            }
+        ];
+
+        const DEFAULT_CARDS = [
+            // すぐ伝える（定型フレーズ）
+            { id: 'q1', category: 'quick', icon: '⭕', label: 'はい', speech: 'はい' },
+            { id: 'q2', category: 'quick', icon: '❌', label: 'いいえ', speech: 'いいえ' },
+            { id: 'q3', category: 'quick', icon: '🚻', label: 'トイレに行きたい', speech: 'トイレにいきたいです' },
+            { id: 'q4', category: 'quick', icon: '🍵', label: '飲み物がほしい', speech: 'のみものがほしいです' },
+            { id: 'q5', category: 'quick', icon: '⚡', label: '痛いところがある', speech: 'いたいところがあります' },
+            { id: 'q6', category: 'quick', icon: '🆘', label: '来てください', speech: 'きてください' },
+            { id: 'q7', category: 'quick', icon: '🙇', label: 'ありがとう', speech: 'ありがとうございます' },
+            { id: 'q8', category: 'quick', icon: '⏳', label: 'ちょっと待って', speech: 'ちょっとまってください' },
+
+            // ひと（人）
+            { id: 'p1', category: 'people', icon: '🙋', label: 'わたし', speech: 'わたしは' },
+            { id: 'p2', category: 'people', icon: '👩', label: 'お母さん', speech: 'おかあさん' },
+            { id: 'p3', category: 'people', icon: '👨', label: 'お父さん', speech: 'おとうさん' },
+            { id: 'p4', category: 'people', icon: '🧑‍⚕️', label: '看護師さん', speech: 'かんごしさん' },
+            { id: 'p5', category: 'people', icon: '🧑‍🤝‍🧑', label: 'スタッフさん', speech: 'スタッフさん' },
+            { id: 'p6', category: 'people', icon: '🏫', label: '先生', speech: 'せんせい' },
+            { id: 'p7', category: 'people', icon: '🏠', label: '家族', speech: 'かぞく' },
+
+            // モノ・場所
+            { id: 'i1', category: 'items', icon: '🚻', label: 'トイレ', speech: 'トイレに' },
+            { id: 'i2', category: 'items', icon: '💧', label: 'お水・お茶', speech: 'おみずとおちゃを' },
+            { id: 'i3', category: 'items', icon: '🍚', label: 'ごはん', speech: 'ごはんを' },
+            { id: 'i4', category: 'items', icon: '🛏️', label: 'ベッド', speech: 'ベッドに' },
+            { id: 'i5', category: 'items', icon: '📺', label: 'テレビ', speech: 'テレビを' },
+            { id: 'i6', category: 'items', icon: '📱', label: 'スマホ・タブレット', speech: 'タブレットを' },
+            { id: 'i7', category: 'items', icon: '💊', label: 'お薬', speech: 'おくすりを' },
+            { id: 'i8', category: 'items', icon: '🧣', label: 'タオル・毛布', speech: 'タオルを' },
+            { id: 'i9', category: 'items', icon: '♿', label: '車いす', speech: 'くるまいすに' },
+            { id: 'i10', category: 'items', icon: '🪟', label: '窓・カーテン', speech: 'カーテンを' },
+
+            // どうさ（動詞）
+            { id: 'a1', category: 'actions', icon: '🚶', label: '行きたい', speech: 'いきたいです' },
+            { id: 'a2', category: 'actions', icon: '🥤', label: '飲みたい', speech: 'のみたいです' },
+            { id: 'a3', category: 'actions', icon: '🍽️', label: '食べたい', speech: 'たべたいです' },
+            { id: 'a4', category: 'actions', icon: '👀', label: '見たい', speech: 'みたいです' },
+            { id: 'a5', category: 'actions', icon: '🛌', label: '休みたい・寝たい', speech: 'やすみたいです' },
+            { id: 'a6', category: 'actions', icon: '🔄', label: '体勢を変えたい', speech: 'たいせいをかえてほしいです' },
+            { id: 'a7', category: 'actions', icon: '🗣️', label: '話したい', speech: 'はなしたいです' },
+            { id: 'a8', category: 'actions', icon: '🖐️', label: '取ってほしい', speech: 'とってほしいです' },
+            { id: 'a9', category: 'actions', icon: '🚪', label: '開けて・閉めて', speech: 'あけしめしてほしいです' },
+            { id: 'a10', category: 'actions', icon: '🛑', label: 'やめてほしい', speech: 'やめてほしいです' },
+
+            // 気持ち・体調
+            { id: 'f1', category: 'feelings', icon: '😊', label: 'うれしい・元気', speech: 'げんきです' },
+            { id: 'f2', category: 'feelings', icon: '😣', label: '痛い', speech: 'いたいです' },
+            { id: 'f3', category: 'feelings', icon: '🥵', label: '暑い', speech: 'あついです' },
+            { id: 'f4', category: 'feelings', icon: '🥶', label: '寒い', speech: 'さむいです' },
+            { id: 'f5', category: 'feelings', icon: '😖', label: 'かゆい', speech: 'かゆいです' },
+            { id: 'f6', category: 'feelings', icon: '😮‍💨', label: '苦しい・しんどい', speech: 'すこししんどいです' },
+            { id: 'f7', category: 'feelings', icon: '😴', label: '眠い', speech: 'ねむいです' },
+            { id: 'f8', category: 'feelings', icon: '😟', label: '不安・さびしい', speech: 'ふあんです' }
+        ];
+
+        const PRESET_EMOJIS = ['😊', '🧑', '👩', '👨', '🧑‍⚕️', '🧑‍🤝‍🧑', '🚻', '🍵', '🍚', '🛏️', '♿', '💊', '📺', '🎵', '📱', '🚶', '🛌', '🗣️', '😣', '🥵', '🥶', '⭕', '❌', '🆘'];
+
+        // ==========================================
+        // 2. アプリの状態管理（State）
+        // ==========================================
+        let cards = [];
+        let selectedCards = [];
+        let currentCategory = 'quick';
+        let isLargeSize = false;
+        let isDeleteMode = false;
+        let currentPhotoData = null; // モーダルで選択中の圧縮済み写真データ
+        let settings = {
+            rate: 1.0,
+            pitch: 1.0,
+            speakOnSelect: false
+        };
+        let availableVoices = [];
+
+        // ==========================================
+        // 3. 初期化処理
+        // ==========================================
+        function initApp() {
+            setupTabletWebAppMeta();
+
+            // ローカルストレージからカードと設定を復元
+            try {
+                const savedCards = localStorage.getItem('koe_cards_v1');
+                cards = savedCards ? JSON.parse(savedCards) : [...DEFAULT_CARDS];
+
+                const savedSettings = localStorage.getItem('koe_settings_v1');
+                if (savedSettings) {
+                    settings = { ...settings, ...JSON.parse(savedSettings) };
+                }
+
+                const savedSize = localStorage.getItem('koe_large_size_v1');
+                if (savedSize === 'true') {
+                    isLargeSize = true;
+                }
+            } catch (e) {
+                cards = [...DEFAULT_CARDS];
+            }
+
+            // 設定UIへの反映
+            document.getElementById('speechRateRange').value = settings.rate;
+            document.getElementById('speechPitchRange').value = settings.pitch;
+            document.getElementById('speakOnSelectToggle').checked = settings.speakOnSelect;
+            updateSettingsLabels();
+            updateSizeUI();
+
+            // Web Speech API 音声リストの取得
+            if ('speechSynthesis' in window) {
+                loadVoices();
+                window.speechSynthesis.onvoiceschanged = loadVoices;
+            } else {
+                showToast('お使いのブラウザは音声読み上げに対応していません');
+            }
+
+            renderEmojiPicker();
+            renderTabs();
+            renderCards();
+            renderSentenceTray();
+        }
+
+        function loadVoices() {
+            availableVoices = window.speechSynthesis.getVoices();
+        }
+
+        function saveCards() {
+            try {
+                localStorage.setItem('koe_cards_v1', JSON.stringify(cards));
+                return true;
+            } catch (e) {
+                showToast('保存容量の上限に達しました。不要な写真カードを削除してください');
+                console.warn('保存に失敗しました', e);
+                return false;
+            }
+        }
+
+        // カードのビジュアル（写真 または 絵文字）HTMLを生成するヘルパー
+        function buildCardVisualHtml(card, sizeType) {
+            if (card.image) {
+                const sizeClasses = {
+                    gridLarge: 'w-28 h-28 sm:w-32 sm:h-32 rounded-2xl',
+                    gridNormal: 'w-20 h-20 sm:w-24 sm:h-24 rounded-2xl',
+                    tray: 'w-9 h-9 rounded-xl',
+                    overlay: 'w-14 h-14 rounded-xl'
+                }[sizeType] || 'w-20 h-20 rounded-2xl';
+
+                return `<img src="${card.image}" alt="${escapeHtml(card.label)}" class="${sizeClasses} object-cover border-2 border-slate-200 shadow-sm shrink-0 bg-slate-100" onerror="this.style.display='none'">`;
+            }
+
+            const emojiClasses = {
+                gridLarge: 'text-5xl sm:text-6xl',
+                gridNormal: 'text-4xl sm:text-5xl',
+                tray: 'text-2xl',
+                overlay: 'text-3xl'
+            }[sizeType] || 'text-4xl';
+
+            return `<span class="${emojiClasses} leading-none" aria-hidden="true">${escapeHtml(card.icon || '💬')}</span>`;
+        }
+
+        // ==========================================
+        // 4. 画面描画処理（タブ・カード・上部トレイ）
+        // ==========================================
+        function renderTabs() {
+            const container = document.getElementById('categoryTabs');
+            container.innerHTML = '';
+
+            CATEGORIES.forEach(cat => {
+                const isActive = cat.id === currentCategory;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `py-3 px-3 sm:py-4 sm:px-4 rounded-2xl border-2 font-black text-base sm:text-lg flex items-center justify-center gap-2 transition active:scale-95 ${isActive ? cat.tabActive : cat.tabInactive}`;
+                btn.innerHTML = `<span class="text-xl sm:text-2xl">${cat.icon}</span><span>${cat.name}</span>`;
+                btn.onclick = () => {
+                    currentCategory = cat.id;
+                    renderTabs();
+                    renderCards();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function renderCards() {
+            const grid = document.getElementById('cardGrid');
+            grid.innerHTML = '';
+
+            // サイズ設定に応じてグリッドの列数を調整（特大モードは押し間違いを防ぐ大きなボタン）
+            if (isLargeSize) {
+                grid.className = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-12';
+            } else {
+                grid.className = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4 pb-12';
+            }
+
+            const catObj = CATEGORIES.find(c => c.id === currentCategory) || CATEGORIES[0];
+            const filtered = cards.filter(c => c.category === currentCategory);
+
+            filtered.forEach(card => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'relative';
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const heightClass = isLargeSize ? 'min-h-[176px] sm:min-h-[210px] p-5' : 'min-h-[136px] sm:min-h-[160px] p-4';
+                const textSize = isLargeSize ? 'text-xl sm:text-2xl' : 'text-base sm:text-xl';
+                const visualHtml = buildCardVisualHtml(card, isLargeSize ? 'gridLarge' : 'gridNormal');
+
+                btn.className = `card-btn w-full h-full ${heightClass} rounded-3xl border-b-4 border-2 ${catObj.cardStyle} shadow-sm hover:shadow-md flex flex-col items-center justify-center gap-2.5 text-center transition`;
+                btn.innerHTML = `
+                    ${visualHtml}
+                    <span class="${textSize} font-black leading-snug break-words w-full">${escapeHtml(card.label)}</span>
+                `;
+                btn.onclick = () => {
+                    if (isDeleteMode) {
+                        openEditCardModal(card.id);
+                    } else {
+                        selectCard(card);
+                    }
+                };
+
+                wrapper.appendChild(btn);
+
+                // 編集・削除モード時は右上に編集（✏️）と削除（✕）ボタンを表示
+                if (isDeleteMode) {
+                    const actionGroup = document.createElement('div');
+                    actionGroup.className = 'absolute -top-2 -right-2 flex items-center gap-1.5';
+
+                    const editBtn = document.createElement('button');
+                    editBtn.type = 'button';
+                    editBtn.title = '写真・名前を編集';
+                    editBtn.className = 'w-10 h-10 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-black shadow-lg flex items-center justify-center text-base border-2 border-white';
+                    editBtn.innerHTML = '✏️';
+                    editBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        openEditCardModal(card.id);
+                    };
+
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.title = 'このカードを削除';
+                    delBtn.className = 'w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-black shadow-lg flex items-center justify-center text-base border-2 border-white';
+                    delBtn.innerHTML = '✕';
+                    delBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        deleteCard(card.id);
+                    };
+
+                    actionGroup.appendChild(editBtn);
+                    actionGroup.appendChild(delBtn);
+                    wrapper.appendChild(actionGroup);
+                }
+
+                grid.appendChild(wrapper);
+            });
+
+            // 各カテゴリの末尾に「このカテゴリに新しいカードを追加」ボタンを常設
+            const addHintByCat = {
+                people: '職員・家族の名前や写真を追加',
+                actions: '新しいどうさ（動詞）を追加',
+                items: '新しいモノ・場所を追加',
+                feelings: '新しい気持ち・体調を追加',
+                quick: 'よく使うフレーズを追加'
+            }[currentCategory] || '新しいカードを追加';
+
+            const addCardTile = document.createElement('button');
+            addCardTile.type = 'button';
+            const addHeightClass = isLargeSize ? 'min-h-[176px] sm:min-h-[210px] p-5' : 'min-h-[136px] sm:min-h-[160px] p-4';
+            addCardTile.className = `card-btn w-full ${addHeightClass} rounded-3xl border-2 border-dashed border-slate-400 bg-slate-200/50 hover:bg-white hover:border-blue-500 text-slate-600 hover:text-blue-700 flex flex-col items-center justify-center gap-2 text-center transition`;
+            addCardTile.innerHTML = `
+                <span class="text-3xl sm:text-4xl">➕</span>
+                <span class="text-sm sm:text-base font-black">「${catObj.name}」を追加</span>
+                <span class="text-xs font-bold opacity-80">${addHintByCat}</span>
+            `;
+            addCardTile.onclick = () => openAddCardModal(currentCategory);
+            grid.appendChild(addCardTile);
+        }
+
+        function renderSentenceTray() {
+            const tray = document.getElementById('sentenceTray');
+            const hasCards = selectedCards.length > 0;
+
+            // ボタンの活性・非活性制御
+            document.getElementById('btnBackspace').disabled = !hasCards;
+            document.getElementById('btnClear').disabled = !hasCards;
+            document.getElementById('btnSpeak').disabled = !hasCards;
+
+            if (!hasCards) {
+                tray.innerHTML = `
+                    <p id="emptyPlaceholder" class="text-slate-400 font-bold text-base sm:text-lg px-3 select-none">
+                        👇 下のカードをえらんで、「決定」をおしてください
+                    </p>
+                `;
+                return;
+            }
+
+            tray.innerHTML = '';
+            selectedCards.forEach((card, index) => {
+                const catObj = CATEGORIES.find(c => c.id === card.category) || CATEGORIES[0];
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.title = 'タップしてこのカードを取り消す';
+                chip.className = `shrink-0 px-3.5 py-2 rounded-2xl border-2 ${catObj.badgeBg} flex items-center gap-2 font-black text-base sm:text-lg shadow-sm hover:opacity-80 transition`;
+                chip.innerHTML = `
+                    ${buildCardVisualHtml(card, 'tray')}
+                    <span>${escapeHtml(card.label)}</span>
+                    <span class="ml-1 text-xs opacity-60">✕</span>
+                `;
+                chip.onclick = () => removeCardAt(index);
+                tray.appendChild(chip);
+
+                // カード間の矢印（最後以外）
+                if (index < selectedCards.length - 1) {
+                    const plus = document.createElement('span');
+                    plus.className = 'text-slate-400 font-black text-lg shrink-0';
+                    plus.textContent = '＋';
+                    tray.appendChild(plus);
+                }
+            });
+
+            // 新しいカードが追加されたら右端へ自動スクロール
+            tray.scrollLeft = tray.scrollWidth;
+        }
+
+        // ==========================================
+        // 5. カード選択・文章組み立て・音声読み上げ
+        // ==========================================
+        function selectCard(card) {
+            if (selectedCards.length >= 10) {
+                showToast('一度に選べるカードは10枚までです');
+                return;
+            }
+            selectedCards.push(card);
+            renderSentenceTray();
+
+            // 設定で「選択時にも読む」がオンの場合は単語をプレビュー読み上げ
+            if (settings.speakOnSelect) {
+                speakText(card.speech || card.label, false);
+            }
+        }
+
+        function removeCardAt(index) {
+            selectedCards.splice(index, 1);
+            renderSentenceTray();
+        }
+
+        function removeLastCard() {
+            if (selectedCards.length > 0) {
+                selectedCards.pop();
+                renderSentenceTray();
+            }
+        }
+
+        function clearSentence() {
+            selectedCards = [];
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            renderSentenceTray();
+        }
+
+        // 「決定」ボタン押下時：カードを結合して読み上げ＆大型画面表示
+        function confirmAndSpeak() {
+            if (selectedCards.length === 0) return;
+
+            // 表示用テキストと読み上げ用テキストを生成
+            const displayPhrase = selectedCards.map(c => c.label).join(' ');
+            const speechPhrase = selectedCards.map(c => c.speech || c.label).join('、');
+
+            // 大型表示オーバーレイの構築
+            const overlayCards = document.getElementById('overlayCards');
+            overlayCards.innerHTML = '';
+            selectedCards.forEach(card => {
+                const catObj = CATEGORIES.find(c => c.id === card.category) || CATEGORIES[0];
+                const el = document.createElement('div');
+                el.className = `px-4 py-3 rounded-2xl border-2 ${catObj.badgeBg} flex items-center gap-3 font-black text-lg sm:text-xl`;
+                el.innerHTML = `${buildCardVisualHtml(card, 'overlay')}<span>${escapeHtml(card.label)}</span>`;
+                overlayCards.appendChild(el);
+            });
+
+            document.getElementById('overlayText').textContent = displayPhrase;
+            document.getElementById('speakOverlay').classList.remove('hidden');
+
+            // 音声読み上げ実行
+            speakText(speechPhrase, true);
+        }
+
+        function replaySpeech() {
+            if (selectedCards.length === 0) return;
+            const speechPhrase = selectedCards.map(c => c.speech || c.label).join('、');
+            speakText(speechPhrase, true);
+        }
+
+        function closeSpeakOverlay() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            document.getElementById('speakOverlay').classList.add('hidden');
+        }
+
+        function speakText(text, animateOverlay) {
+            if (!('speechSynthesis' in window)) {
+                showToast('このブラウザでは音声読み上げが利用できません');
+                return;
+            }
+
+            // iOS/iPadOS Safariでの停止状態解除と既存読み上げキャンセル
+            window.speechSynthesis.cancel();
+            if (window.speechSynthesis.paused) {
+                window.speechSynthesis.resume();
+            }
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ja-JP';
+            utterance.rate = parseFloat(settings.rate) || 1.0;
+            utterance.pitch = parseFloat(settings.pitch) || 1.0;
+
+            // 日本語ボイスの優先選択
+            if (availableVoices.length === 0) {
+                availableVoices = window.speechSynthesis.getVoices();
+            }
+            const jaVoice = availableVoices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja'));
+            if (jaVoice) {
+                utterance.voice = jaVoice;
+            }
+
+            const indicator = document.getElementById('speakIndicator');
+            if (animateOverlay && indicator) {
+                indicator.classList.add('speaking-pulse');
+                utterance.onend = () => indicator.classList.remove('speaking-pulse');
+                utterance.onerror = () => indicator.classList.remove('speaking-pulse');
+            }
+
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // ==========================================
+        // 6. カスタマイズ（サイズ切替・カード追加・削除・設定）
+        // ==========================================
+        function toggleCardSize() {
+            isLargeSize = !isLargeSize;
+            try {
+                localStorage.setItem('koe_large_size_v1', String(isLargeSize));
+            } catch (e) {}
+            updateSizeUI();
+            renderCards();
+        }
+
+        function updateSizeUI() {
+            const label = document.getElementById('sizeLabel');
+            label.textContent = isLargeSize ? 'サイズ: 特大' : 'サイズ: 標準';
+        }
+
+        function renderEmojiPicker() {
+            const picker = document.getElementById('emojiPicker');
+            picker.innerHTML = '';
+            PRESET_EMOJIS.forEach(emoji => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'w-10 h-10 text-2xl rounded-lg hover:bg-blue-100 flex items-center justify-center transition';
+                btn.textContent = emoji;
+                btn.onclick = () => {
+                    document.getElementById('newCardIcon').value = emoji;
+                    clearSelectedPhoto();
+                    syncEmojiPreview();
+                };
+                picker.appendChild(btn);
+            });
+        }
+
+        function syncEmojiPreview() {
+            const val = document.getElementById('newCardIcon').value.trim() || '💬';
+            document.getElementById('previewEmojiSpan').textContent = val;
+        }
+
+        // 写真選択時に正方形（280x280）へ自動トリミング＆軽量JPEG圧縮を行う
+        function handlePhotoSelected(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    try {
+                        const targetSize = 280;
+                        const canvas = document.createElement('canvas');
+                        canvas.width = targetSize;
+                        canvas.height = targetSize;
+                        const ctx = canvas.getContext('2d');
+
+                        // 中央を正方形に切り抜いて描画（顔写真が見やすくなる）
+                        const minSide = Math.min(img.width, img.height);
+                        const sx = (img.width - minSide) / 2;
+                        const sy = (img.height - minSide) / 2;
+
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, targetSize, targetSize);
+                        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, targetSize, targetSize);
+
+                        currentPhotoData = canvas.toDataURL('image/jpeg', 0.78);
+                        updatePhotoPreviewUI();
+                    } catch (err) {
+                        showToast('画像の読み込みに失敗しました');
+                    }
+                };
+                img.onerror = function() {
+                    showToast('この画像ファイルは読み込めませんでした');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearSelectedPhoto() {
+            currentPhotoData = null;
+            const fileInput = document.getElementById('photoFileInput');
+            if (fileInput) fileInput.value = '';
+            updatePhotoPreviewUI();
+        }
+
+        function updatePhotoPreviewUI() {
+            const imgEl = document.getElementById('previewPhotoImg');
+            const emojiEl = document.getElementById('previewEmojiSpan');
+            const clearBtn = document.getElementById('btnClearPhoto');
+
+            if (currentPhotoData) {
+                imgEl.src = currentPhotoData;
+                imgEl.classList.remove('hidden');
+                emojiEl.classList.add('hidden');
+                clearBtn.classList.remove('hidden');
+            } else {
+                imgEl.src = '';
+                imgEl.classList.add('hidden');
+                emojiEl.classList.remove('hidden');
+                clearBtn.classList.add('hidden');
+                syncEmojiPreview();
+            }
+        }
+
+        // 新規追加モーダルを開く
+        function openAddCardModal(categoryOverride) {
+            const targetCat = categoryOverride || currentCategory;
+            document.getElementById('cardModalTitle').textContent = '➕ 新しいカードを追加';
+            document.getElementById('btnSubmitCard').textContent = '追加する';
+            document.getElementById('editingCardId').value = '';
+            document.getElementById('newCardCategory').value = targetCat;
+
+            const defaultEmoji = {
+                people: '🧑',
+                actions: '🙌',
+                items: '🍎',
+                feelings: '😊',
+                quick: '⚡'
+            }[targetCat] || '😊';
+
+            document.getElementById('newCardIcon').value = defaultEmoji;
+            document.getElementById('newCardLabel').value = '';
+            document.getElementById('newCardSpeech').value = '';
+            clearSelectedPhoto();
+            document.getElementById('addCardModal').classList.remove('hidden');
+        }
+
+        // 既存カードの編集モーダルを開く（後から職員の写真を追加・名前変更が可能）
+        function openEditCardModal(cardId) {
+            const target = cards.find(c => c.id === cardId);
+            if (!target) return;
+
+            document.getElementById('cardModalTitle').textContent = '✏️ カードを編集';
+            document.getElementById('btnSubmitCard').textContent = '変更を保存';
+            document.getElementById('editingCardId').value = target.id;
+            document.getElementById('newCardCategory').value = target.category;
+            document.getElementById('newCardIcon').value = target.icon || '😊';
+            document.getElementById('newCardLabel').value = target.label || '';
+            document.getElementById('newCardSpeech').value = target.speech || '';
+
+            currentPhotoData = target.image || null;
+            const fileInput = document.getElementById('photoFileInput');
+            if (fileInput) fileInput.value = '';
+            updatePhotoPreviewUI();
+
+            document.getElementById('addCardModal').classList.remove('hidden');
+        }
+
+        function closeAddCardModal() {
+            document.getElementById('addCardModal').classList.add('hidden');
+        }
+
+        function handleSaveCard(event) {
+            event.preventDefault();
+            const editingId = document.getElementById('editingCardId').value;
+            const category = document.getElementById('newCardCategory').value;
+            const icon = document.getElementById('newCardIcon').value.trim() || '💬';
+            const label = document.getElementById('newCardLabel').value.trim();
+            const speech = document.getElementById('newCardSpeech').value.trim() || label;
+
+            if (!label) return;
+
+            if (editingId) {
+                // 既存カードの更新
+                const idx = cards.findIndex(c => c.id === editingId);
+                if (idx !== -1) {
+                    const updated = {
+                        ...cards[idx],
+                        category,
+                        icon,
+                        label,
+                        speech,
+                        image: currentPhotoData || null
+                    };
+                    cards[idx] = updated;
+                    // 上部トレイに選択中の同じカードがあれば反映
+                    selectedCards = selectedCards.map(sc => sc.id === editingId ? updated : sc);
+                }
+                if (saveCards()) {
+                    currentCategory = category;
+                    closeAddCardModal();
+                    renderTabs();
+                    renderCards();
+                    renderSentenceTray();
+                    showToast(`「${label}」を更新しました`);
+                }
+            } else {
+                // 新規カードの追加
+                const newCard = {
+                    id: 'custom_' + Date.now(),
+                    category,
+                    icon,
+                    label,
+                    speech,
+                    image: currentPhotoData || null
+                };
+
+                cards.push(newCard);
+                if (saveCards()) {
+                    currentCategory = category;
+                    closeAddCardModal();
+                    renderTabs();
+                    renderCards();
+                    showToast(`「${label}」を追加しました`);
+                } else {
+                    cards.pop();
+                }
+            }
+        }
+
+        function deleteCard(cardId) {
+            cards = cards.filter(c => c.id !== cardId);
+            selectedCards = selectedCards.filter(c => c.id !== cardId);
+            saveCards();
+            renderCards();
+            renderSentenceTray();
+            showToast('カードを削除しました');
+        }
+
+        function openSettingsModal() {
+            document.getElementById('settingsModal').classList.remove('hidden');
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settingsModal').classList.add('hidden');
+        }
+
+        function updateSettings() {
+            settings.rate = parseFloat(document.getElementById('speechRateRange').value);
+            settings.pitch = parseFloat(document.getElementById('speechPitchRange').value);
+            settings.speakOnSelect = document.getElementById('speakOnSelectToggle').checked;
+
+            updateSettingsLabels();
+            try {
+                localStorage.setItem('koe_settings_v1', JSON.stringify(settings));
+            } catch (e) {}
+        }
+
+        function updateSettingsLabels() {
+            const rateText = settings.rate < 0.9 ? 'ゆっくり' : settings.rate > 1.1 ? 'はやい' : 'ふつう';
+            document.getElementById('rateValueLabel').textContent = `${rateText} (${settings.rate.toFixed(1)})`;
+
+            const pitchText = settings.pitch < 0.9 ? '低め' : settings.pitch > 1.1 ? '高め' : '標準';
+            document.getElementById('pitchValueLabel').textContent = `${pitchText} (${settings.pitch.toFixed(1)})`;
+        }
+
+        function toggleDeleteMode() {
+            isDeleteMode = document.getElementById('deleteModeToggle').checked;
+            document.getElementById('editModeBanner').classList.toggle('hidden', !isDeleteMode);
+            renderCards();
+        }
+
+        function disableEditMode() {
+            isDeleteMode = false;
+            document.getElementById('deleteModeToggle').checked = false;
+            document.getElementById('editModeBanner').classList.add('hidden');
+            renderCards();
+        }
+
+        // カードと写真データのJSONバックアップ書き出し
+        function exportCardsData() {
+            try {
+                const payload = {
+                    version: 1,
+                    exportedAt: new Date().toISOString(),
+                    cards: cards
+                };
+                const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const dateStr = new Date().toISOString().slice(0, 10);
+                a.href = url;
+                a.download = `koe-card-backup-${dateStr}.json`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast('バックアップファイルを保存しました');
+            } catch (e) {
+                showToast('書き出しに失敗しました');
+            }
+        }
+
+        // JSONバックアップの読み込み（別タブレットへのコピー用）
+        function importCardsData(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const importedCards = Array.isArray(parsed) ? parsed : parsed.cards;
+                    if (!Array.isArray(importedCards) || importedCards.length === 0) {
+                        showToast('有効なカードデータが見つかりませんでした');
+                        return;
+                    }
+                    cards = importedCards;
+                    selectedCards = [];
+                    if (saveCards()) {
+                        renderTabs();
+                        renderCards();
+                        renderSentenceTray();
+                        closeSettingsModal();
+                        showToast(`${cards.length}枚のカードを読み込みました`);
+                    }
+                } catch (err) {
+                    showToast('ファイルの形式が正しくありません');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function resetDefaultCards() {
+            cards = [...DEFAULT_CARDS];
+            selectedCards = [];
+            disableEditMode();
+            saveCards();
+            renderCards();
+            renderSentenceTray();
+            closeSettingsModal();
+            showToast('カードを初期状態に戻しました');
+        }
+
+        // ==========================================
+        // 7. ユーティリティ関数
+        // ==========================================
+        function showToast(message) {
+            const toast = document.getElementById('toastMessage');
+            toast.textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 2800);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // 起動時に初期化
+        window.onload = initApp;
+    </script>
+</body>
+</html>
